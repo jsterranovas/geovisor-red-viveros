@@ -1,0 +1,133 @@
+name: Crear carpetas del mes
+
+on:
+  workflow_dispatch:
+    inputs:
+      anio:
+        description: "Año de las fotografías"
+        required: true
+        type: string
+        default: "2027"
+
+      mes:
+        description: "Selecciona el mes"
+        required: true
+        type: choice
+        options:
+          - enero
+          - febrero
+          - marzo
+          - abril
+          - mayo
+          - junio
+          - julio
+          - agosto
+          - septiembre
+          - octubre
+          - noviembre
+          - diciembre
+
+permissions:
+  contents: write
+
+jobs:
+  crear-carpetas:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Preparar plantilla y carpetas
+        env:
+          ANIO: ${{ inputs.anio }}
+          MES: ${{ inputs.mes }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          anio = os.environ["ANIO"].strip()
+          mes = os.environ["MES"].strip()
+
+          if not anio.isdigit() or len(anio) != 4:
+              raise ValueError("El año debe tener cuatro dígitos.")
+
+          assets = Path("assets")
+          plantilla = assets / "plantilla_viveros"
+
+          # Crear plantilla inicial
+          if not plantilla.exists():
+
+              nombres_viveros = set()
+
+              for mes_referencia in [
+                  "septiembre",
+                  "octubre",
+                  "noviembre"
+              ]:
+                  carpeta_mes = assets / mes_referencia
+
+                  if carpeta_mes.is_dir():
+                      for carpeta in carpeta_mes.iterdir():
+                          if carpeta.is_dir():
+                              nombres_viveros.add(carpeta.name)
+
+              # Incluir viveros que aún no tengan fotografías
+              nombres_viveros.add("toez")
+
+              if not nombres_viveros:
+                  raise ValueError(
+                      "No se encontraron viveros."
+                  )
+
+              for nombre in sorted(nombres_viveros):
+                  carpeta = plantilla / nombre
+                  carpeta.mkdir(parents=True, exist_ok=True)
+                  (carpeta / ".gitkeep").touch()
+
+              print("Plantilla inicial creada.")
+
+          # Leer plantilla
+          viveros = [
+              p for p in plantilla.iterdir()
+              if p.is_dir()
+          ]
+
+          if not viveros:
+              raise ValueError(
+                  "La plantilla no contiene viveros."
+              )
+
+          # Crear carpetas del mes seleccionado
+          destino = assets / anio / mes
+
+          for vivero in viveros:
+              carpeta = destino / vivero.name
+              carpeta.mkdir(parents=True, exist_ok=True)
+              (carpeta / ".gitkeep").touch(exist_ok=True)
+
+          print(f"Año: {anio}")
+          print(f"Mes: {mes}")
+          print(f"Total de viveros: {len(viveros)}")
+          print("Carpetas creadas correctamente.")
+          PY
+
+      - name: Guardar cambios en GitHub
+        env:
+          ANIO: ${{ inputs.anio }}
+          MES: ${{ inputs.mes }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add assets/plantilla_viveros/
+          git add "assets/$ANIO/$MES/"
+
+          if git diff --cached --quiet; then
+            echo "No hay cambios nuevos."
+          else
+            git commit -m "Crear carpetas $MES $ANIO"
+            git push
+          fi
